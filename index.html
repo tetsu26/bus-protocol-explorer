@@ -257,13 +257,13 @@
       var OVERVIEWS = {
         i2c: {
           name: "I2C", sub: "2線シリアル",
-          desc: "SCL（クロック）とSDA（データ）の2本だけで複数のデバイスを接続するバス。マスタがクロックを供給し、7bitアドレスでスレーブを指名する。両線ともオープンドレインでプルアップ抵抗が必須。SDAはSCLがLowの間にだけ変化し、SCLがHighの間の変化はSTART／STOP条件として特別な意味を持つ。",
+          desc: "SCL（クロック）とSDA（データ）の2本だけで複数のデバイスを接続するバス。マスタ（UM10204 Rev. 7では「コントローラ」）がクロックを供給し、7bitアドレスでスレーブ（同「ターゲット」）を指名する。両線ともオープンドレインでプルアップ抵抗が必須。SDAはSCLがLowの間にだけ変化し、SCLがHighの間の変化はSTART／STOP条件として特別な意味を持つ。",
           spec: [
             ["信号線", "SCL（クロック）／ SDA（データ）の2本＋GND"],
             ["代表速度", "100 kbit/s（標準）／ 400 kbit/s（Fast）／ 3.4 Mbit/s（High-Speed）"],
             ["トポロジ", "マルチマスタ対応のバス型。同一バスに複数スレーブ"],
             ["主な用途", "EEPROM、センサ、RTC、IOエキスパンダなど基板内の低速デバイス"],
-            ["根拠規格", "NXP UM10204（I2C-bus specification and user manual）"]
+            ["根拠規格", "NXP UM10204 Rev. 7（I2C-bus specification and user manual）"]
           ]
         },
         spi: {
@@ -279,7 +279,7 @@
         },
         can: {
           name: "CAN", sub: "車載バス",
-          desc: "差動2線でノイズに強く、複数ノードが対等に送信できるマルチマスタバス。フレームの先頭にある識別子（ID）がそのまま優先度になり、衝突時はドミナント（0）がレセッシブ（1）に勝つビット単位の調停で、IDの小さいフレームが無傷で勝ち残る。誤り検出としてCRC-15とビットスタッフィングを使う。",
+          desc: "差動2線でノイズに強く、複数ノードが対等に送信できるマルチマスタバス。フレームの先頭にある識別子（ID）がそのまま優先度になり、衝突時はドミナント（0）がレセッシブ（1）に勝つビット単位の調停で、IDの小さいフレームが無傷で勝ち残る。誤り検出にはCRC-15を使い、ビットスタッフィングは同じレベルの連続を防いで受信側のクロック再同期を確保するのが主目的（スタッフエラーとして誤り検出にも働く）。",
           spec: [
             ["信号線", "CAN_H / CAN_L の差動2本（ここでは論理レベルで表示）"],
             ["代表速度", "最大1 Mbit/s（古典CAN）。CAN FDではデータ部のみ最大8 Mbit/s級"],
@@ -321,8 +321,15 @@
           var bits = bitsMSB(byteVal, 8);
           for (var i = 0; i < 8; i++) {
             var bitPos = 7 - i;
-            add(fieldId, label + " ビット" + bitPos + " = " + bits[i],
-              "SCLがLowの間にSDAを " + bits[i] + " にセットし、SCLの立ち上がりで" + (ackFrom === "master" ? "スレーブ" : "相手") + "が読み取る。SDAはSCLがLowのときだけ変化するのがI2Cの原則。",
+            var bitName = (fieldId === "addr" && bitPos === 0) ? label + "バイト R/Wビット（ビット0）" : label + " ビット" + bitPos;
+            var bitNote = "";
+            if (fieldId === "addr") {
+              bitNote = bitPos === 0
+                ? "このビットはアドレスではなく、方向を示すR/Wビット（" + (bits[i] ? "1=読み取り" : "0=書き込み") + "）。"
+                : "アドレスはビット7〜1の7bitで、このビットはその一部。";
+            }
+            add(fieldId, bitName + " = " + bits[i],
+              "SCLがLowの間にSDAを " + bits[i] + " にセットする。相手はSCLがHighの期間中にSDAを読み取る（UM10204のデータ有効性規定では、SCLがHighの間ずっとSDAが安定していることが条件で、立ち上がりエッジ自体が読み取りトリガではない）。SDAはSCLがLowのときだけ変化するのがI2Cの原則。" + bitNote,
               [{ SCL: 0, SDA: bits[i] }, { SCL: 1, SDA: bits[i] }]);
           }
           add(fieldId, ackLevel === 0 ? "ACK" : "NACK",
@@ -366,7 +373,7 @@
 
         var fields = [
           { id: "start", name: "START条件", range: "条件", value: "SDA ↓（SCL=High）", meaning: "トランザクションの開始宣言" },
-          { id: "addr", name: "アドレス＋R/W", range: "ビット 0–8", value: hex(addrByte, 2) + "（addr " + hex(s.addr, 2) + " / " + (s.rw ? "R" : "W") + "）", meaning: "7bitアドレス " + binStr(s.addr, 7) + " と方向ビット（" + (s.rw ? "1=読み取り" : "0=書き込み") + "）、9ビット目はスレーブのACK/NACK" }
+          { id: "addr", name: "アドレス＋R/W", range: "ビット 7–0 ＋ACK", value: hex(addrByte, 2) + "（addr " + hex(s.addr, 2) + " / " + (s.rw ? "R" : "W") + "）", meaning: "アドレスはビット7〜1（" + binStr(s.addr, 7) + "）、ビット0はR/W方向ビット（" + (s.rw ? "1=読み取り" : "0=書き込み") + "）。続く9ビット目はスレーブのACK/NACK" }
         ];
         if (addrAck === 0) {
           for (var f = 0; f < s.count; f++) {
@@ -486,7 +493,7 @@
           crc: "CRCシーケンス（15bit）。SOFからデータフィールドまでのビット列を多項式 0x4599 で割った剰余。受信側も同じ計算をして照合する。直後のCRCデリミタはレセッシブ固定。",
           ack: "ACKスロット。受信に成功したノードがドミナントを上書きして「届いた」と知らせる。送信側はレセッシブを出しているので、バスがドミナントになれば誰かが受信した証拠になる。",
           eof: "EOF（End of Frame）。7ビットのレセッシブでフレームの終わりを示す。",
-          ifs: "IFS（インターフレームスペース）。3ビットのレセッシブ。次のフレームまでの最低間隔で、コントローラの処理時間でもある。"
+          ifs: "IFS（インターフレームスペース）。ここに表示している固定3ビットのレセッシブは正確にはインターミッション（Intermission）で、IFSはこれにバスアイドル（任意長）や、エラーパッシブ時のサスペンド送信（8ビット）を含めた総称。次のフレームまでの最低間隔で、コントローラの処理時間でもある。"
         };
         var steps = tx.map(function (t, idx) {
           var desc;
@@ -516,12 +523,12 @@
         var fields = [
           { id: "sof", name: "SOF", range: rangeOf("sof"), value: "0（ドミナント）", meaning: "フレーム開始と同期のきっかけ" },
           { id: "arb", name: "調停フィールド（ID＋RTR）", range: rangeOf("arb"), value: "ID " + hex(s.id, 3) + " / RTR 0", meaning: "ID " + binStr(s.id, 11) + "。IDが小さいほど優先度が高い。RTR=0はデータフレーム" },
-          { id: "ctrl", name: "コントロール（IDE/r0/DLC）", range: rangeOf("ctrl"), value: "IDE 0 / r0 0 / DLC " + s.dlc, meaning: "標準フォーマット、データ長は " + s.dlc + " バイト" },
+          { id: "ctrl", name: "コントロール（IDE/r0/DLC）", range: rangeOf("ctrl"), value: "IDE 0 / r0 0 / DLC " + s.dlc, meaning: "標準フォーマット、データ長は " + s.dlc + " バイト。区間は送信ビット列上の範囲で、スタッフビットが入る場合はそれを含む（論理上のコントロールフィールドは6ビット）" },
           { id: "data", name: "データ", range: s.dlc ? rangeOf("data") : "（なし）", value: s.dlc ? dataVal.join(" ") : "0バイト", meaning: "MSBファーストで送信される実データ" },
           { id: "crc", name: "CRCシーケンス＋デリミタ", range: rangeOf("crc"), value: hex(crcVal, 4) + "（" + binStr(crcVal, 15) + "）", meaning: "CRC-15（多項式 0x4599）。対象はSOF〜データの " + crcInput.length + " ビット" },
           { id: "ack", name: "ACKスロット＋デリミタ", range: rangeOf("ack"), value: "0（受信ノードが駆動）", meaning: "受信成功ノードがドミナントを出す" },
           { id: "eof", name: "EOF", range: rangeOf("eof"), value: "1111111", meaning: "フレーム終了（7ビット・レセッシブ）" },
-          { id: "ifs", name: "IFS", range: rangeOf("ifs"), value: "111", meaning: "フレーム間スペース（3ビット・レセッシブ）" }
+          { id: "ifs", name: "IFS", range: rangeOf("ifs"), value: "111", meaning: "この3ビットはインターミッション。IFSはこれにバスアイドル等を含めた総称" }
         ];
         var stuffCount = tx.filter(function (t) { return t.stuff; }).length;
         return { channels: channels, steps: steps, fields: fields, unitName: "bit", crcVal: crcVal, crcInputLen: crcInput.length, stuffCount: stuffCount, txBits: tx };
@@ -560,7 +567,7 @@
         ];
         if (s.parity !== "none") fields.push({ id: "parity", name: "パリティ", range: "ビット 9", value: String(s.parity === "even" ? (ones % 2) : (1 - (ones % 2))), meaning: (s.parity === "even" ? "偶数" : "奇数") + "パリティ。単一ビット誤りの検出用" });
         fields.push({ id: "stop", name: "ストップビット", range: s.parity !== "none" ? "ビット 10" + (s.stop === 2 ? "–11" : "") : "ビット 9" + (s.stop === 2 ? "–10" : ""), value: "1 × " + s.stop, meaning: "フレーム終了。" + s.stop + "ビット分" });
-        return { channels: channels, steps: steps, fields: fields, unitName: "bit", totalBits: totalBits, frameUs: frameUs };
+        return { channels: channels, steps: steps, fields: fields, unitName: "ステップ", totalBits: totalBits, frameUs: frameUs };
       }
 
       var BUILDERS = { i2c: buildI2C, spi: buildSPI, can: buildCAN, uart: buildUART };
@@ -759,7 +766,7 @@
             '<option value="none"' + (s.nack === "none" ? " selected" : "") + '>ACK（正常）</option>' +
             '<option value="addr"' + (s.nack === "addr" ? " selected" : "") + '>アドレスでNACK（スレーブ不在）</option>' +
             '<option value="data"' + (s.nack === "data" ? " selected" : "") + '>データ1バイト目でNACK</option></select></div>';
-          note.textContent = "16進数で入力（例: 50、A3）。アドレスは7bitなので 0x00–0x7F。読み取り（R）のときデータはスレーブから送られる値、ACKは最終バイトを除きマスタが出す。";
+          note.textContent = "16進数で入力（例: 50、A3）。アドレスは7bitなので 0x00–0x7F だが、0x00–0x07 と 0x78–0x7F の16個は予約アドレス（General Call・10bitアドレス用など）で、通常デバイスに割り当てられるのは 0x08–0x77。読み取り（R）のときデータはスレーブから送られる値、ACKは最終バイトを除きマスタが出す。";
           derived.innerHTML = '<span class="derived">アドレスバイト = ' + hex((s.addr << 1 | s.rw) & 0xFF, 2) + "（" + binStr((s.addr << 1 | s.rw) & 0xFF, 8) + "）</span>";
         } else if (state.proto === "spi") {
           var p = state.spi;
@@ -866,7 +873,10 @@
         });
         items.push('<span><span class="sw" style="background:rgba(251,191,36,0.55)"></span>現在のステップ</span>');
         items.push('<span><span class="sw" style="background:rgba(56,189,248,0.4)"></span>選択中のフィールド</span>');
-        if (state.proto === "can") items.push('<span><span class="sw" style="background:rgba(251,146,60,0.6)"></span>スタッフビット（S）／ 0=ドミナント（低）, 1=レセッシブ（高）</span>');
+        if (state.proto === "can") {
+          items.push('<span><span class="sw" style="background:rgba(251,146,60,0.6)"></span>スタッフビット（S）／ 0=ドミナント（低）, 1=レセッシブ（高）</span>');
+          items.push("<span>※ 高／低は論理レベル（TXD/RXD）。物理層の差動電圧 CAN_H−CAN_L では逆で、ドミナント時 約2V（高）／レセッシブ時 約0V（低）</span>");
+        }
         if (state.proto === "i2c") items.push("<span>SDAの変化は原則SCLがLowの間だけ（START／STOP条件を除く）</span>");
         legend.innerHTML = items.join("");
       }
