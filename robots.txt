@@ -1,0 +1,4 @@
+User-agent: *
+Allow: /
+
+Sitemap: https://tetsu26.github.io/bus-protocol-explorer/sitemap.xml
