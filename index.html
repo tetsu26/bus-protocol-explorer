@@ -60,7 +60,7 @@
         padding: 16px; margin: 0 0 14px;
       }
       /* protocol tabs */
-      .tabs { display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; margin: 0 0 14px; }
+      .tabs { display: grid; grid-template-columns: repeat(6, 1fr); gap: 8px; margin: 0 0 14px; }
       .tabs button {
         border: 1px solid var(--line); background: var(--panel); color: var(--ink);
         border-radius: 8px; padding: 8px 4px; cursor: pointer; font-weight: 700; font-size: 16px;
@@ -143,6 +143,7 @@
       @media (max-width: 560px) {
         main { padding: 10px 10px 40px; }
         section.panel { padding: 12px; }
+        .tabs { grid-template-columns: repeat(3, 1fr); }
         .tabs button { font-size: 14px; }
         .spec { grid-template-columns: 78px 1fr; }
         th, td { padding: 6px 6px; }
@@ -228,6 +229,11 @@
       function binStr(value, n) {
         return bitsMSB(value, n).join("");
       }
+      function bitsLSB(value, n) {
+        var out = [];
+        for (var i = 0; i < n; i++) out.push((value >> i) & 1);
+        return out;
+      }
       function parseHex(text, max) {
         if (text == null) return null;
         var t = String(text).trim().replace(/^0[xX]/, "");
@@ -246,7 +252,9 @@
         i2c: { addr: 0x50, rw: 0, data: [0xA3, 0x5C], count: 2, nack: "none" },
         spi: { mode: 0, mosi: 0x9A, miso: 0x3C },
         can: { id: 0x123, dlc: 3, data: [0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77, 0x88] },
-        uart: { data: 0x55, parity: "none", stop: 1, baud: 9600 }
+        uart: { data: 0x55, parity: "none", stop: 1, baud: 9600 },
+        usb: { token: "in", addr: 0x05, endp: 1, dataPid: "data0", data: [0x12, 0x34, 0x56, 0x78], count: 2, hs: "ack" },
+        eth: { dst: [0x00, 0x1B, 0x44, 0x11, 0x3A, 0xB7], src: [0x00, 0x1A, 0x2B, 0x3C, 0x4D, 0x5E], etypeSel: "0800", etypeCustom: 0x88B5, len: 4, data: [0x45, 0x00, 0x00, 0x28, 0x00, 0x00, 0x00, 0x00] }
       };
       var model = null;      /* built model for current protocol */
       var stepIndex = 0;
@@ -297,6 +305,28 @@
             ["トポロジ", "1対1のポイントツーポイント（クロス接続）"],
             ["主な用途", "デバッグコンソール、GPS、Bluetoothモジュール、PCとのシリアル通信"],
             ["根拠規格", "事実上の標準（EIA RS-232は電気仕様側）。フレーム形式は慣習で統一"]
+          ]
+        },
+        usb: {
+          name: "USB", sub: "差動シリアル",
+          desc: "すべての転送をホストが開始するホスト主導のバスで、デバイスはホストのトークンパケットに応答する形でしかデータを送れない（デバイスから自発的には送れない）。ここではUSB 2.0フルスピード（12 Mbit/s）のパケット単位に絞り、列挙（Enumeration）の過程全体は扱わない。1トランザクションはトークン→データ→ハンドシェイクの最大3パケットで構成される。信号はD+／D−の差動ペアで、状態にはJ（アイドル）／K／SE0の名前が付いている。ビット列はNRZI符号化され、1が6ビット連続すると0が自動挿入される（ビットスタッフィング）。PIDは下位4ビットの種別コードとその反転である上位4ビットの組合せで、PID自体の誤りも検出できる。",
+          spec: [
+            ["信号線", "D+ / D− の差動1ペア（＋VBUS・GND）"],
+            ["代表速度", "12 Mbit/s（フルスピード）。ほかに1.5 Mbit/s（ロースピード）／480 Mbit/s（ハイスピード）"],
+            ["トポロジ", "ホストを頂点とする階層スター型（ハブ経由）。アドレスは7bitで最大127台"],
+            ["主な用途", "キーボード・マウス、ストレージ、オーディオ、シリアル変換など周辺機器全般"],
+            ["根拠規格", "USB 2.0 Specification"]
+          ]
+        },
+        eth: {
+          name: "Ethernet", sub: "有線LAN",
+          desc: "Ethernet II形式のフレームを表示する。現在のLANの主流はスイッチによる全二重接続で、半二重時代の衝突回避方式CSMA/CDは歴史的な役割が主になっている。任意で、送信元MACアドレスとEtherTypeの間にVLANタグ（IEEE 802.1Q、TPID 0x8100＋TCI 4バイト）が挿入されることがある。フレーム末尾のFCSはCRC-32による誤り検出符号で、ここでも実際に計算している。",
+          spec: [
+            ["信号線", "ツイストペアの差動信号（10BASE-Tは送受各1ペア）"],
+            ["代表速度", "10 Mbit/s（10BASE-T）。主流は100 Mbit/s／1 Gbit/s、サーバ向けに10 Gbit/s以上も"],
+            ["トポロジ", "スイッチを中心とするスター型（全二重）。MACアドレスで宛先を識別"],
+            ["主な用途", "有線LAN全般（PC、サーバ、組み込み機器のネットワーク接続）"],
+            ["根拠規格", "IEEE 802.3"]
           ]
         }
       };
@@ -531,7 +561,7 @@
           { id: "ifs", name: "IFS", range: rangeOf("ifs"), value: "111", meaning: "この3ビットはインターミッション。IFSはこれにバスアイドル等を含めた総称" }
         ];
         var stuffCount = tx.filter(function (t) { return t.stuff; }).length;
-        return { channels: channels, steps: steps, fields: fields, unitName: "bit", crcVal: crcVal, crcInputLen: crcInput.length, stuffCount: stuffCount, txBits: tx };
+        return { channels: channels, steps: steps, fields: fields, unitName: "bit", stuffChannel: "CAN", crcVal: crcVal, crcInputLen: crcInput.length, stuffCount: stuffCount, txBits: tx };
       }
 
       /* ============ UART model ============ */
@@ -570,7 +600,250 @@
         return { channels: channels, steps: steps, fields: fields, unitName: "ステップ", totalBits: totalBits, frameUs: frameUs };
       }
 
-      var BUILDERS = { i2c: buildI2C, spi: buildSPI, can: buildCAN, uart: buildUART };
+      /* ============ USB model ============ */
+      function usbCRC(bits, width) {
+        /* USB 2.0 spec LFSR: init all-ones, bits fed in transmission order,
+           check value = complement of the final register (sent MSB first). */
+        var poly = width === 5 ? 0x05 : 0x8005;
+        var mask = (1 << width) - 1;
+        var crc = mask;
+        for (var i = 0; i < bits.length; i++) {
+          var fb = ((crc >> (width - 1)) & 1) ^ bits[i];
+          crc = (crc << 1) & mask;
+          if (fb) crc ^= poly;
+        }
+        return (~crc) & mask;
+      }
+      var USB_PIDS = { out: 0x1, in: 0x9, setup: 0xD, data0: 0x3, data1: 0xB, ack: 0x2, nak: 0xA, stall: 0xE };
+      function usbPidByte(code) { return (code | (((~code) & 0xF) << 4)) & 0xFF; }
+
+      function buildUSB() {
+        var s = state.usb;
+        var channels = [
+          { id: "DP", label: "D+", color: "#38bdf8" },
+          { id: "DM", label: "D−", color: "#fb7185" }
+        ];
+        var tokenName = { out: "OUT", in: "IN", setup: "SETUP" }[s.token];
+        var dataPidName = s.token === "setup" ? "DATA0" : (s.dataPid === "data1" ? "DATA1" : "DATA0");
+        var hasData = !(s.token === "in" && s.hs !== "ack");
+        var SYNC_DESC = "SYNCフィールド。すべてのパケットはこの8ビットで始まり、受信側はここでビット同期を確立する。NRZI符号化後の状態列は KJKJKJKK となる（J＝D+ High・D− Low、K＝その逆という差動信号の論理状態名）。ビットスタッフィングの対象外。";
+        var STUFF_DESC = "スタッフビット。送信データに1が6ビット連続したため、0を1ビット自動挿入した。受信側はこのビットを取り除いて読む。1の連続を断ってNRZIの遷移を定期的に起こし、受信側のビット同期を保つのが主目的（スタッフエラーとして誤り検出にも働く）。";
+        var EOP_DESC = "EOP（End of Packet）。SE0（D+・D−の両方がLow）を2ビット時間続けたあと、J状態を1ビット時間保持してパケットの終わりを宣言する。SE0は通常のデータビット列では現れない状態なので、終端の合図に使える。";
+
+        function buildPacket(segs, eopField) {
+          var raw = [];
+          segs.forEach(function (seg) {
+            seg.bits.forEach(function (b, i) {
+              raw.push({ bit: b, field: seg.field, label: seg.label(i), desc: seg.desc, noStuff: !!seg.noStuff });
+            });
+          });
+          /* bit stuffing: after SYNC, insert a 0 after six consecutive 1s (PID..CRC) */
+          var tx = [], run = 0;
+          raw.forEach(function (r) {
+            tx.push({ bit: r.bit, field: r.field, label: r.label, desc: r.desc, stuff: false });
+            if (!r.noStuff) {
+              run = r.bit === 1 ? run + 1 : 0;
+              if (run === 6) {
+                tx.push({ bit: 0, field: r.field, label: "スタッフビット", desc: STUFF_DESC, stuff: true });
+                run = 0;
+              }
+            }
+          });
+          var ranges = {};
+          tx.forEach(function (t, idx) {
+            if (!ranges[t.field]) ranges[t.field] = [idx, idx];
+            else ranges[t.field][1] = idx;
+          });
+          /* NRZI: 0 toggles the state, 1 keeps it. Start from idle J (D+ High). */
+          var steps = [], st = 1;
+          tx.forEach(function (t) {
+            if (t.bit === 0) st ^= 1;
+            steps.push({
+              field: t.field, stuff: t.stuff,
+              name: t.label + " = " + t.bit + (t.stuff ? "（スタッフ）" : ""),
+              desc: t.desc,
+              phases: [{ DP: st, DM: 1 - st }]
+            });
+          });
+          steps.push({
+            field: eopField, stuff: false, name: "EOP", desc: EOP_DESC,
+            phases: [{ DP: 0, DM: 0 }, { DP: 0, DM: 0 }, { DP: 1, DM: 0 }]
+          });
+          return { steps: steps, txBits: tx, ranges: ranges };
+        }
+        function syncSeg(fid) {
+          return { field: fid, noStuff: true, bits: [0, 0, 0, 0, 0, 0, 0, 1], label: function (i) { return "SYNC ビット" + i; }, desc: SYNC_DESC };
+        }
+
+        /* token packet */
+        var crc5Val = usbCRC(bitsLSB(s.addr, 7).concat(bitsLSB(s.endp, 4)), 5);
+        var tokenCode = USB_PIDS[s.token];
+        var tokenPkt = buildPacket([
+          syncSeg("tsync"),
+          { field: "tpid", bits: bitsLSB(usbPidByte(tokenCode), 8), label: function (i) { return "PID ビット" + i; },
+            desc: "トークンパケットのPID（" + tokenName + "）。下位4ビットが種別コード、上位4ビットはそのビット反転で、受信側は両者の整合を見てPID自体の誤りを検出する。トークンは常にホスト→デバイスで、転送の開始と対象（アドレス＋エンドポイント）を宣言する。" },
+          { field: "addr", bits: bitsLSB(s.addr, 7), label: function (i) { return "ADDR ビット" + i; },
+            desc: "アドレス（7bit、LSBファースト）。列挙（Enumeration）の過程でホストが割り当てたデバイス番号で、0は割り当て前のデフォルトアドレス。指定されたアドレスのデバイスだけがこのトランザクションに応答する。" },
+          { field: "endp", bits: bitsLSB(s.endp, 4), label: function (i) { return "ENDP ビット" + i; },
+            desc: "エンドポイント番号（4bit、LSBファースト）。デバイス側にある転送の出入口を指定する。エンドポイント0は制御転送用。" },
+          { field: "crc5", bits: bitsMSB(crc5Val, 5), label: function (i) { return "CRC5 ビット" + (4 - i); },
+            desc: "CRC5。ADDR＋ENDPの11ビットを対象に、多項式 x^5+x^2+1 で計算した誤り検出符号（値は実際に計算している）。補数を取って上位ビットから送信され、受信側はデータ＋CRC5を再計算し、レジデュが一定値になることで照合する。" }
+        ], "teop");
+
+        /* data packet */
+        var dataPkt = null, crc16Val = null;
+        if (hasData) {
+          var crcIn = [];
+          for (var d = 0; d < s.count; d++) crcIn = crcIn.concat(bitsLSB(s.data[d], 8));
+          crc16Val = usbCRC(crcIn, 16);
+          var dpidCode = USB_PIDS[dataPidName.toLowerCase()];
+          var dsegs = [
+            syncSeg("dsync"),
+            { field: "dpid", bits: bitsLSB(usbPidByte(dpidCode), 8), label: function (i) { return "PID ビット" + i; },
+              desc: "データパケットのPID（" + dataPidName + "）。DATA0／DATA1は正常に完了した転送ごとに交互に切り替わり（データトグル）、ACKが途中で失われても受信側が「再送された同じデータ」だと判別できる。SETUPステージでは常にDATA0と決まっている。" }
+          ];
+          for (var dd = 0; dd < s.count; dd++) {
+            (function (byteIdx) {
+              dsegs.push({
+                field: "pdata", bits: bitsLSB(s.data[byteIdx], 8),
+                label: function (i) { return "データ" + (byteIdx + 1) + " ビット" + i; },
+                desc: "データバイト " + (byteIdx + 1) + "（" + hex(s.data[byteIdx], 2) + "、LSBファーストで送信）。" + (s.token === "in" ? "IN転送なのでデバイス→ホストへ送られる読み取りデータ。" : "ホスト→デバイスへ送られるデータ。")
+              });
+            })(dd);
+          }
+          dsegs.push({ field: "crc16", bits: bitsMSB(crc16Val, 16), label: function (i) { return "CRC16 ビット" + (15 - i); },
+            desc: "CRC16。データバイト列だけを対象に（PIDは含まない）、多項式 x^16+x^15+x^2+1 で計算した誤り検出符号（値は実際に計算している）。補数を取って上位ビットから送信される。" });
+          dataPkt = buildPacket(dsegs, "deop");
+        }
+
+        /* handshake packet */
+        var hsDesc;
+        if (s.token === "in" && s.hs === "ack") hsDesc = "ホストがデータパケットを正しく受信し、ACKハンドシェイク（ホスト→デバイス）で応答した。これでINトランザクションは正常完了。";
+        else if (s.token === "in" && s.hs === "nak") hsDesc = "デバイスに今送れるデータがなく、データパケットの代わりにNAKハンドシェイクを返した。エラーではなく、ホストは後のフレームで同じINトークンを再試行する。";
+        else if (s.token === "in" && s.hs === "stall") hsDesc = "デバイスがSTALLハンドシェイクを返した。エンドポイントが機能停止している合図で、ホストがClear Feature（ENDPOINT_HALT）で解除するまで、このエンドポイントへの転送は成功しない。";
+        else if (s.hs === "ack") hsDesc = "デバイスがデータを受け取り、ACKハンドシェイク（デバイス→ホスト）で応答した。トランザクションは正常完了。";
+        else if (s.hs === "nak") hsDesc = s.token === "setup"
+          ? "SETUPステージではデバイスはセットアップデータを受け入れてACKで応答しなければならず、NAKは規格上想定されない応答（ここでは選択をそのまま表示している）。通常のOUT転送のNAKは「受け取れないので再送して」という合図になる。"
+          : "デバイスがデータを受け取れず、NAKハンドシェイクを返した（処理が間に合わない等）。エラーではなく、ホストは同じデータパケットをそのまま再送する。";
+        else hsDesc = "デバイスがSTALLハンドシェイクを返した。エンドポイントの停止状態を示し、ホストがClear Feature（ENDPOINT_HALT）で解除するまで、再試行しても成功しない。";
+        var hsCode = USB_PIDS[s.hs];
+        var hsPkt = buildPacket([
+          syncSeg("hsync"),
+          { field: "hpid", bits: bitsLSB(usbPidByte(hsCode), 8), label: function (i) { return "PID ビット" + i; }, desc: hsDesc }
+        ], "heop");
+
+        var steps = tokenPkt.steps.slice();
+        var packets = [{ label: "トークンパケット", bits: tokenPkt.txBits }];
+        if (dataPkt) { steps = steps.concat(dataPkt.steps); packets.push({ label: "データパケット", bits: dataPkt.txBits }); }
+        steps = steps.concat(hsPkt.steps);
+        packets.push({ label: "ハンドシェイクパケット", bits: hsPkt.txBits });
+
+        function rng(pkt, fid, pktLabel) {
+          var r = pkt.ranges[fid];
+          return r ? pktLabel + " ビット " + r[0] + "–" + r[1] : "—";
+        }
+        var dataValStr = [];
+        for (var k = 0; k < s.count; k++) dataValStr.push(hex(s.data[k], 2));
+        var fields = [
+          { id: "tsync", name: "SYNC（トークン）", range: rng(tokenPkt, "tsync", "トークン"), value: "00000001", meaning: "同期確立用の導入パターン。NRZIでは KJKJKJKK と現れる" },
+          { id: "tpid", name: "PID（トークン）", range: rng(tokenPkt, "tpid", "トークン"), value: hex(usbPidByte(tokenCode), 2) + "（" + tokenName + "）", meaning: "下位4ビット " + binStr(tokenCode, 4) + " ＋ その反転 " + binStr((~tokenCode) & 0xF, 4) + "。ホスト→デバイス" },
+          { id: "addr", name: "ADDR（アドレス）", range: rng(tokenPkt, "addr", "トークン"), value: hex(s.addr, 2) + "（" + binStr(s.addr, 7) + "）", meaning: "対象デバイスのアドレス。LSBファーストで送信" },
+          { id: "endp", name: "ENDP（エンドポイント）", range: rng(tokenPkt, "endp", "トークン"), value: s.endp + "（" + binStr(s.endp, 4) + "）", meaning: "対象エンドポイント番号。LSBファーストで送信" },
+          { id: "crc5", name: "CRC5", range: rng(tokenPkt, "crc5", "トークン"), value: hex(crc5Val, 2) + "（" + binStr(crc5Val, 5) + "）", meaning: "ADDR＋ENDPの11ビットに対するCRC5（多項式 x^5+x^2+1、実計算）" },
+          { id: "teop", name: "EOP（トークン）", range: "トークン 末尾", value: "SE0 ×2 + J ×1", meaning: "パケット終端（SE0は両線Lowの状態）" }
+        ];
+        if (dataPkt) {
+          fields.push(
+            { id: "dsync", name: "SYNC（データ）", range: rng(dataPkt, "dsync", "データ"), value: "00000001", meaning: "同期確立用の導入パターン" },
+            { id: "dpid", name: "PID（データ）", range: rng(dataPkt, "dpid", "データ"), value: hex(usbPidByte(USB_PIDS[dataPidName.toLowerCase()]), 2) + "（" + dataPidName + "）", meaning: "データトグル用のPID。" + (s.token === "in" ? "デバイス→ホスト" : "ホスト→デバイス") },
+            { id: "pdata", name: "データ", range: rng(dataPkt, "pdata", "データ"), value: dataValStr.join(" "), meaning: s.count + " バイト。各バイトLSBファーストで送信" },
+            { id: "crc16", name: "CRC16", range: rng(dataPkt, "crc16", "データ"), value: hex(crc16Val, 4) + "（" + binStr(crc16Val, 16) + "）", meaning: "データバイト列に対するCRC16（多項式 x^16+x^15+x^2+1、実計算）" },
+            { id: "deop", name: "EOP（データ）", range: "データ 末尾", value: "SE0 ×2 + J ×1", meaning: "パケット終端" }
+          );
+        }
+        fields.push(
+          { id: "hsync", name: "SYNC（ハンドシェイク）", range: rng(hsPkt, "hsync", "ハンドシェイク"), value: "00000001", meaning: "同期確立用の導入パターン" },
+          { id: "hpid", name: "PID（ハンドシェイク）", range: rng(hsPkt, "hpid", "ハンドシェイク"), value: hex(usbPidByte(hsCode), 2) + "（" + s.hs.toUpperCase() + "）", meaning: (s.token === "in" && s.hs === "ack" ? "ホスト→デバイス" : "デバイス→ホスト") + "。転送結果の応答" },
+          { id: "heop", name: "EOP（ハンドシェイク）", range: "ハンドシェイク 末尾", value: "SE0 ×2 + J ×1", meaning: "パケット終端。トランザクション完了" }
+        );
+        var stuffCount = 0;
+        packets.forEach(function (p) { p.bits.forEach(function (t) { if (t.stuff) stuffCount++; }); });
+        return {
+          channels: channels, steps: steps, fields: fields, unitName: "bit",
+          stuffChannel: "DP", crc5Val: crc5Val, crc16Val: crc16Val, hasData: hasData,
+          packets: packets, stuffCount: stuffCount
+        };
+      }
+
+      /* ============ Ethernet model ============ */
+      function ethCRC32(bytes) {
+        /* IEEE 802.3 FCS: reflected CRC-32, poly 0x04C11DB7 (reflected 0xEDB88320) */
+        var crc = 0xFFFFFFFF;
+        for (var i = 0; i < bytes.length; i++) {
+          crc ^= bytes[i];
+          for (var k = 0; k < 8; k++) crc = (crc >>> 1) ^ ((crc & 1) ? 0xEDB88320 : 0);
+        }
+        return (crc ^ 0xFFFFFFFF) >>> 0;
+      }
+      function macStr(arr) {
+        return arr.map(function (b) { return hex(b, 2).slice(2); }).join(":");
+      }
+      function buildEth() {
+        var s = state.eth;
+        var channels = [{ id: "TX", label: "TX", color: "#38bdf8" }];
+        var etype = s.etypeSel === "custom" ? s.etypeCustom : parseInt(s.etypeSel, 16);
+        var payloadLen = Math.max(s.len, 46);
+        var padLen = payloadLen - s.len;
+        var frame = []; /* dst MAC .. data+padding (FCS target) */
+        s.dst.forEach(function (b) { frame.push(b); });
+        s.src.forEach(function (b) { frame.push(b); });
+        frame.push((etype >> 8) & 0xFF, etype & 0xFF);
+        for (var d = 0; d < s.len; d++) frame.push(s.data[d]);
+        for (var p = 0; p < padLen; p++) frame.push(0);
+        var fcs = ethCRC32(frame);
+        var frameLen = 14 + payloadLen + 4; /* dst MAC .. FCS, without preamble/SFD */
+
+        /* waveform: Manchester-coded bits from EtherType low byte through the head of the data */
+        var winBytes = [{ byte: etype & 0xFF, field: "etype", label: "EtherType下位バイト" }];
+        var winData = Math.min(3, s.len);
+        for (var w = 0; w < winData; w++) winBytes.push({ byte: s.data[w], field: "data", label: "データ" + (w + 1) });
+        var steps = [];
+        winBytes.forEach(function (wb) {
+          bitsLSB(wb.byte, 8).forEach(function (bit, j) {
+            steps.push({
+              field: wb.field, stuff: false,
+              name: wb.label + " ビット" + j + " = " + bit,
+              desc: "10BASE-Tのマンチェスタ符号。1ビットを前半・後半の2相で表し、ビット区間の中央で必ずレベルが遷移する（IEEE 802.3の約束では 1 = Low→High、0 = High→Low）。遷移そのものがクロック情報を運ぶため、受信側はデータからクロックを再生できる。ここでは論理レベルで表示し、対象は " + wb.label + "（" + hex(wb.byte, 2) + "）のビット" + j + "（イーサネットはバイト内LSBファーストで送信）。",
+              phases: bit === 1 ? [{ TX: 0 }, { TX: 1 }] : [{ TX: 1 }, { TX: 0 }]
+            });
+          });
+        });
+
+        var etypeNames = { 0x0800: "IPv4", 0x0806: "ARP", 0x86DD: "IPv6" };
+        var dataValStr = [];
+        for (var k = 0; k < s.len; k++) dataValStr.push(hex(s.data[k], 2));
+        var fields = [
+          { id: "pre", name: "プリアンブル", range: "バイト 0–6", value: "0x55 × 7", meaning: "10101010…の繰り返し。受信側のPHYがクロック同期を確立するための導入部。FCSの計算対象には含まれない" },
+          { id: "sfd", name: "SFD", range: "バイト 7", value: "0xD5", meaning: "Start Frame Delimiter（10101011）。末尾の連続した1が、フレーム本体の開始位置を示す" },
+          { id: "dst", name: "宛先MACアドレス", range: "バイト 8–13", value: macStr(s.dst), meaning: "宛先デバイスのMACアドレス。第1バイトの最下位ビットがI/Gビット（0=ユニキャスト、1=マルチキャスト／ブロードキャスト）" },
+          { id: "src", name: "送信元MACアドレス", range: "バイト 14–19", value: macStr(s.src), meaning: "送信元デバイスのMACアドレス" },
+          { id: "etype", name: "EtherType", range: "バイト 20–21", value: hex(etype, 4) + (etypeNames[etype] ? "（" + etypeNames[etype] + "）" : ""), meaning: "上位プロトコルの種別（0x0800=IPv4、0x0806=ARP、0x86DD=IPv6）。0x05DC以下の値は長さフィールドとして解釈されるIEEE 802.3形式" },
+          { id: "data", name: "データ（ペイロード）", range: "バイト 22–" + (21 + s.len), value: dataValStr.join(" "), meaning: "上位プロトコルのデータ。Ethernet IIのペイロードは最小46バイト・最大1500バイト" }
+        ];
+        if (padLen > 0) {
+          fields.push({ id: "pad", name: "パディング", range: "バイト " + (22 + s.len) + "–" + (21 + payloadLen), value: "0x00 × " + padLen, meaning: "フレーム長を最小64バイト（宛先MAC〜FCS）に揃えるための詰め物。データが46バイト未満のとき、不足分を0x00で埋める" });
+        }
+        fields.push({ id: "fcs", name: "FCS", range: "バイト " + (26 + payloadLen - 4) + "–" + (26 + payloadLen - 1), value: hex(fcs, 8), meaning: "CRC-32（IEEE 802.3、多項式 0x04C11DB7 の反射形）で実際に計算。対象は宛先MACアドレスからパディング末尾まで。受信側は同じ計算をして照合する" });
+
+        var dumpBytes = [0x55, 0x55, 0x55, 0x55, 0x55, 0x55, 0x55, 0xD5].concat(frame);
+        var dump = dumpBytes.map(function (b) { return hex(b, 2).slice(2); }).join(" ");
+        return {
+          channels: channels, steps: steps, fields: fields, unitName: "相",
+          fcs: fcs, frameLen: frameLen, padLen: padLen, dump: dump
+        };
+      }
+
+      var BUILDERS = { i2c: buildI2C, spi: buildSPI, can: buildCAN, uart: buildUART, usb: buildUSB, eth: buildEth };
 
       /* ============ waveform rendering ============ */
       function stepOffsets(m) {
@@ -639,12 +912,12 @@
           });
           var isCurStuff = cs.stuff && ch.id === "CAN";
           svg += '<path d="' + d + '" fill="none" stroke="' + ch.color + '" stroke-width="2.2" stroke-linejoin="round"/>';
-          /* stuff bit markers on CAN */
-          if (ch.id === "CAN") {
+          /* stuff bit markers (CAN / USB D+) */
+          if (m.stuffChannel && ch.id === m.stuffChannel) {
             m.steps.forEach(function (st, si) {
               if (!st.stuff) return;
               var sx = X(o.offs[si]);
-              var lv2 = st.phases[0].CAN, yy = lv2 === 1 ? yHigh : yLow;
+              var lv2 = st.phases[0][ch.id], yy = lv2 === 1 ? yHigh : yLow;
               svg += '<rect x="' + sx + '" y="' + (yTop + 3) + '" width="' + unitW + '" height="' + (rowH - 6) + '" fill="rgba(251,146,60,0.28)"/>';
               svg += '<text x="' + (sx + unitW / 2) + '" y="' + (yy === yHigh ? yLow + 11 : yHigh - 3) + '" font-size="9" font-weight="700" fill="#fb923c" text-anchor="middle">S</text>';
             });
@@ -688,6 +961,17 @@
             return t.stuff ? '<span class="st">' + t.bit + "</span>" : String(t.bit);
           }).join("");
           extra.innerHTML = '<p class="ctl-note" style="margin-top:12px">送信ビット列（スタッフビットは色付き。全 ' + model.txBits.length + ' ビット、スタッフ ' + model.stuffCount + ' 個）</p><p class="bitstr">' + bitsHtml + "</p>";
+        } else if (state.proto === "usb") {
+          var lines = model.packets.map(function (p) {
+            var bs = p.bits.map(function (t) {
+              return t.stuff ? '<span class="st">' + t.bit + "</span>" : String(t.bit);
+            }).join("");
+            return '<p class="ctl-note" style="margin:10px 0 0">' + esc(p.label) + '（SYNC含む・EOP除く）</p><p class="bitstr" style="line-height:1.7">' + bs + "</p>";
+          }).join("");
+          extra.innerHTML = '<p class="ctl-note" style="margin-top:12px">NRZI符号化前のビット列（スタッフビットは色付き、全パケット合計スタッフ ' + model.stuffCount + ' 個）。波形はこのビット列をNRZI符号化し、各パケットの末尾にEOPを付けたもの。</p>' + lines;
+        } else if (state.proto === "eth") {
+          extra.innerHTML = '<p class="ctl-note" style="margin-top:12px">フレーム全体のバイト列（プリアンブル〜パディング。末尾にFCS 4バイト ' + hex(model.fcs, 8) + ' が続く）</p><p class="bitstr">' + esc(model.dump) + '</p>' +
+            '<p class="ctl-note">波形（03）はマンチェスタ符号の仕組みを示すため、EtherType下位バイト〜データ先頭の最大32ビットだけを抜き出して表示している。フレームとフレームの間にはIFG（インターフレームギャップ）として12バイト時間の無送信区間が入る。</p>';
         } else {
           extra.innerHTML = "";
         }
@@ -734,7 +1018,7 @@
         if (timer) { stopPlay(); return; }
         if (stepIndex >= model.steps.length - 1) stepIndex = 0;
         document.getElementById("btn-play").textContent = "⏸ 一時停止";
-        var delay = state.proto === "can" ? 380 : 750;
+        var delay = (state.proto === "can" || state.proto === "usb" || state.proto === "eth") ? 380 : 750;
         timer = setInterval(function () {
           if (stepIndex >= model.steps.length - 1) { stopPlay(); renderStep(); return; }
           stepIndex++;
@@ -803,6 +1087,46 @@
           note.textContent = "データはLSBファーストで送られる。1ビットの時間は 1 ÷ ボーレート。受信側と設定が1つでもずれると文字化けする。";
           var us = model.frameUs;
           derived.innerHTML = '<span class="derived">1フレーム = ' + model.totalBits + " ビット ／ 所要時間 = " + (us >= 1000 ? (us / 1000).toFixed(3) + " ms" : us.toFixed(1) + " µs") + "（1ビット = " + (1e6 / u.baud).toFixed(2) + " µs）</span>";
+        } else if (state.proto === "usb") {
+          var w = state.usb;
+          html += '<div class="ctl"><label>トークンの種類</label><div class="seg" id="in-usb-token">' +
+            [["in", "IN"], ["out", "OUT"], ["setup", "SETUP"]].map(function (o) { return '<button type="button" data-v="' + o[0] + '" aria-pressed="' + (w.token === o[0]) + '">' + o[1] + "</button>"; }).join("") + "</div></div>";
+          html += hexCtl("アドレス（7bit）", "in-usb-addr", w.addr, 2, 0x7F);
+          html += hexCtl("エンドポイント（4bit）", "in-usb-endp", w.endp, 2, 0x0F);
+          html += '<div class="ctl"><label>データPID</label><div class="seg" id="in-usb-dpid">' +
+            '<button type="button" data-v="data0" aria-pressed="' + (w.dataPid === "data0") + '">DATA0</button>' +
+            '<button type="button" data-v="data1" aria-pressed="' + (w.dataPid === "data1") + '">DATA1</button></div></div>';
+          html += '<div class="ctl"><label for="in-usb-count">データバイト数</label><select id="in-usb-count">' +
+            [1, 2, 3, 4].map(function (v) { return '<option value="' + v + '"' + (w.count === v ? " selected" : "") + ">" + v + " バイト</option>"; }).join("") + "</select></div>";
+          var ub = "";
+          for (var ui = 0; ui < 4; ui++) ub += hexCtl("データ" + (ui + 1), "in-usb-d" + ui, w.data[ui], 2, 0xFF);
+          html += '<div class="byte-row">' + ub + "</div>";
+          html += '<div class="ctl"><label>ハンドシェイク応答</label><div class="seg" id="in-usb-hs">' +
+            [["ack", "ACK"], ["nak", "NAK"], ["stall", "STALL"]].map(function (o) { return '<button type="button" data-v="' + o[0] + '" aria-pressed="' + (w.hs === o[0]) + '">' + o[1] + "</button>"; }).join("") + "</div></div>";
+          note.textContent = "INではデータはデバイス→ホスト、OUT／SETUPではホスト→デバイスに流れる。INでNAK／STALLを選ぶと、デバイスはデータパケットの代わりにハンドシェイクだけを返す。SETUPのデータステージは常にDATA0で、本来は8バイトのセットアップデータが送られる（ここでは編集したバイト数で表示）。アドレスは16進数 0x00–0x7F。";
+          derived.innerHTML = '<span class="derived">CRC5 = ' + hex(model.crc5Val, 2) + (model.hasData ? " ／ CRC16 = " + hex(model.crc16Val, 4) : " ／ データパケットなし（ハンドシェイクのみ）") + " ／ スタッフビット " + model.stuffCount + " 個</span>";
+        } else if (state.proto === "eth") {
+          var t = state.eth;
+          var macRow = function (label, prefix, arr) {
+            var h = '<div class="ctl"><label>' + label + '</label><div class="byte-row">';
+            for (var mi = 0; mi < 6; mi++) h += '<input type="text" class="hex hex2" id="' + prefix + mi + '" value="' + hex(arr[mi], 2).slice(2) + '" data-max="255" autocomplete="off" spellcheck="false" aria-label="' + label + " バイト" + (mi + 1) + '">';
+            return h + "</div></div>";
+          };
+          html += macRow("宛先MACアドレス", "in-eth-dst", t.dst);
+          html += macRow("送信元MACアドレス", "in-eth-src", t.src);
+          html += '<div class="ctl"><label for="in-eth-etype">EtherType</label><select id="in-eth-etype">' +
+            '<option value="0800"' + (t.etypeSel === "0800" ? " selected" : "") + ">0x0800（IPv4）</option>" +
+            '<option value="0806"' + (t.etypeSel === "0806" ? " selected" : "") + ">0x0806（ARP）</option>" +
+            '<option value="86DD"' + (t.etypeSel === "86DD" ? " selected" : "") + ">0x86DD（IPv6）</option>" +
+            '<option value="custom"' + (t.etypeSel === "custom" ? " selected" : "") + ">カスタム（右の欄）</option></select></div>";
+          html += hexCtl("EtherType（カスタム）", "in-eth-etype-x", t.etypeCustom, 4, 0xFFFF);
+          html += '<div class="ctl"><label for="in-eth-len">データバイト数</label><select id="in-eth-len">' +
+            [1, 2, 3, 4, 5, 6, 7, 8].map(function (v) { return '<option value="' + v + '"' + (t.len === v ? " selected" : "") + ">" + v + " バイト</option>"; }).join("") + "</select></div>";
+          var eb = "";
+          for (var ei = 0; ei < 8; ei++) eb += hexCtl("データ" + (ei + 1), "in-eth-d" + ei, t.data[ei], 2, 0xFF);
+          html += '<div class="byte-row">' + eb + "</div>";
+          note.textContent = "MACアドレスはバイトごとに16進数で入力。データが46バイト未満のフレームは、最小フレーム長64バイト（宛先MAC〜FCS）を満たすよう0x00でパディングされ、FCSはパディング込みで計算される。";
+          derived.innerHTML = '<span class="derived">FCS (CRC-32) = ' + hex(model.fcs, 8) + " ／ フレーム長 = " + model.frameLen + " バイト（宛先MAC〜FCS。プリアンブル・SFDは除く）" + (model.padLen ? " ／ パディング " + model.padLen + " バイト" : "") + "</span>";
         }
         c.innerHTML = html;
         bindControls();
@@ -857,6 +1181,30 @@
             if (v >= 110 && v <= 4000000) state.uart.baud = v;
             rebuild(false);
           });
+        } else if (state.proto === "usb") {
+          segBind("in-usb-token", function (v) { state.usb.token = v; rebuild(true); });
+          hexBind("in-usb-addr", function (v) { state.usb.addr = v; });
+          hexBind("in-usb-endp", function (v) { state.usb.endp = v; });
+          segBind("in-usb-dpid", function (v) { state.usb.dataPid = v; rebuild(true); });
+          segBind("in-usb-hs", function (v) { state.usb.hs = v; rebuild(true); });
+          var uc = document.getElementById("in-usb-count");
+          if (uc) uc.addEventListener("change", function () { state.usb.count = parseInt(uc.value, 10); rebuild(true); });
+          for (var i = 0; i < 4; i++) (function (idx) {
+            hexBind("in-usb-d" + idx, function (v) { state.usb.data[idx] = v; });
+          })(i);
+        } else if (state.proto === "eth") {
+          for (var a = 0; a < 6; a++) (function (idx) {
+            hexBind("in-eth-dst" + idx, function (v) { state.eth.dst[idx] = v; });
+            hexBind("in-eth-src" + idx, function (v) { state.eth.src[idx] = v; });
+          })(a);
+          for (var b = 0; b < 8; b++) (function (idx) {
+            hexBind("in-eth-d" + idx, function (v) { state.eth.data[idx] = v; });
+          })(b);
+          hexBind("in-eth-etype-x", function (v) { state.eth.etypeCustom = v; });
+          var et = document.getElementById("in-eth-etype");
+          if (et) et.addEventListener("change", function () { state.eth.etypeSel = et.value; rebuild(true); });
+          var ln = document.getElementById("in-eth-len");
+          if (ln) ln.addEventListener("change", function () { state.eth.len = parseInt(ln.value, 10); rebuild(true); });
         }
       }
 
@@ -878,6 +1226,13 @@
           items.push("<span>※ 高／低は論理レベル（TXD/RXD）。物理層の差動電圧 CAN_H−CAN_L では逆で、ドミナント時 約2V（高）／レセッシブ時 約0V（低）</span>");
         }
         if (state.proto === "i2c") items.push("<span>SDAの変化は原則SCLがLowの間だけ（START／STOP条件を除く）</span>");
+        if (state.proto === "usb") {
+          items.push('<span><span class="sw" style="background:rgba(251,146,60,0.6)"></span>スタッフビット（S）</span>');
+          items.push("<span>J = D+ High・D− Low（アイドル状態）、K = その逆、SE0 = 両線Low。J/K/SE0は論理状態の名前で、実際の電圧はフルスピードのJで D+ 約3.3V・D− 約0V（差動電圧 D+−D− ではJが正、Kが負）</span>");
+        }
+        if (state.proto === "eth") {
+          items.push("<span>波形は論理レベル表示。10BASE-Tの実信号はツイストペア上の差動電圧で、論理High側が正・Low側が負の電圧に対応する</span>");
+        }
         legend.innerHTML = items.join("");
       }
       function rebuild(resetStep) {
@@ -904,7 +1259,7 @@
       /* ============ init ============ */
       (function init() {
         var tabs = document.getElementById("tabs");
-        ["i2c", "spi", "can", "uart"].forEach(function (p) {
+        ["i2c", "spi", "can", "uart", "usb", "eth"].forEach(function (p) {
           var ov = OVERVIEWS[p];
           var b = document.createElement("button");
           b.type = "button";
