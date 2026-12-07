@@ -356,6 +356,7 @@
         var addrByte = ((s.addr << 1) | s.rw) & 0xFF;
         var addrBits = bitsMSB(addrByte, 8);
         var stopped = false;
+        var principleShown = false;
 
         function sendByte(byteVal, fieldId, label, ackLevel, ackFrom, ackDescNack, ackDescAck) {
           var bits = bitsMSB(byteVal, 8);
@@ -364,12 +365,17 @@
             var bitName = (fieldId === "addr" && bitPos === 0) ? label + "バイト R/Wビット（ビット0）" : label + " ビット" + bitPos;
             var bitNote = "";
             if (fieldId === "addr") {
-              bitNote = bitPos === 0
-                ? "このビットはアドレスではなく、方向を示すR/Wビット（" + (bits[i] ? "1=読み取り" : "0=書き込み") + "）。"
-                : "アドレスはビット7〜1の7bitで、このビットはその一部。";
+              if (bitPos === 0) bitNote = "このビットはアドレスではなく、方向を示すR/Wビット（" + (bits[i] ? "1=読み取り" : "0=書き込み") + "）。";
+              else if (i === 0) bitNote = "アドレスはビット7〜1の7bitで送る。";
             }
-            add(fieldId, bitName + " = " + bits[i],
-              "SCLがLowの間にSDAを " + bits[i] + " にセットする。相手はSCLがHighの期間中にSDAを読み取る（UM10204のデータ有効性規定では、SCLがHighの間ずっとSDAが安定していることが条件で、立ち上がりエッジ自体が読み取りトリガではない）。SDAはSCLがLowのときだけ変化するのがI2Cの原則。" + bitNote,
+            var bitDesc;
+            if (!principleShown) {
+              principleShown = true;
+              bitDesc = "SCLがLowの間にSDAを " + bits[i] + " にセットする。相手はSCLがHighの期間中にSDAを読み取る（SCLがHighの間ずっとSDAが安定していることが条件で、立ち上がりエッジ自体が読み取りトリガではない）。SDAはSCLがLowのときだけ変化するのがI2Cの原則。";
+            } else {
+              bitDesc = "SCLがLowの間にSDAを " + bits[i] + " にセットする（相手はSCLがHighの間に読み取る）。";
+            }
+            add(fieldId, bitName + " = " + bits[i], bitDesc + bitNote,
               [{ SCL: 0, SDA: bits[i] }, { SCL: 1, SDA: bits[i] }]);
           }
           add(fieldId, ackLevel === 0 ? "ACK" : "NACK",
@@ -461,7 +467,9 @@
             ph = [{ CS: 0, SCLK: cpol ^ 1, MOSI: mo[i], MISO: mi[i] }, { CS: 0, SCLK: cpol, MOSI: mo[i], MISO: mi[i] }];
           }
           add("data", "ビット" + bp + "：MOSI=" + mo[i] + " / MISO=" + mi[i],
-            "SCLKの" + sampleEdge + "エッジで双方が同時にサンプリング。MOSIは " + mo[i] + " をマスタ→スレーブへ、MISOは " + mi[i] + " をスレーブ→マスタへ。送受信が同じクロックで進むのが全二重の特徴で、読み取りだけしたい場合でもダミーデータを送る必要がある。",
+            i === 0
+              ? "SCLKの" + sampleEdge + "エッジで双方が同時にサンプリング。MOSIは " + mo[i] + " をマスタ→スレーブへ、MISOは " + mi[i] + " をスレーブ→マスタへ。送受信が同じクロックで進むのが全二重の特徴で、読み取りだけしたい場合でもダミーデータを送る必要がある。"
+              : "SCLKの" + sampleEdge + "エッジでサンプリング。MOSI=" + mo[i] + "（マスタ→スレーブ）、MISO=" + mi[i] + "（スレーブ→マスタ）。",
             ph);
         }
         add("cs", "CSデアサート", "8ビット送り終えたらCSをHighに戻して転送終了。SCLKはアイドルレベル（" + (cpol ? "High" : "Low") + "）に戻る。", [{ CS: 1, SCLK: cpol, MOSI: 0, MISO: 0 }]);
@@ -533,16 +541,36 @@
           crc: "CRCシーケンス（15bit）。SOFからデータフィールドまでのビット列を多項式 0x4599 で割った剰余。受信側も同じ計算をして照合する。直後のCRCデリミタはレセッシブ固定。",
           ack: "ACKスロット。受信に成功したノードがドミナントを上書きして「届いた」と知らせる。送信側はレセッシブを出しているので、バスがドミナントになれば誰かが受信した証拠になる。",
           eof: "EOF（End of Frame）。7ビットのレセッシブでフレームの終わりを示す。",
-          ifs: "IFS（インターフレームスペース）。ここに表示している固定3ビットのレセッシブは正確にはインターミッション（Intermission）で、IFSはこれにバスアイドル（任意長）や、エラーパッシブ時のサスペンド送信（8ビット）を含めた総称。次のフレームまでの最低間隔で、コントローラの処理時間でもある。"
+          ifs: "IFS（インターフレームスペース）。表示している固定3ビットは正確にはインターミッションで、IFSはこれにバスアイドル等を含めた総称。次のフレームまでの最低間隔。"
         };
+        var shortFieldDesc = {
+          arb: "調停フィールドの続き。",
+          ctrl: "コントロールフィールドの続き。",
+          data: "データフィールドの続き。",
+          crc: "CRCシーケンスの続き。",
+          ack: "ACKフィールドの続き。",
+          eof: "EOFの続き。",
+          ifs: "インターミッションの続き。"
+        };
+        var seenField = {}, stuffSeen = false;
         var steps = tx.map(function (t, idx) {
           var desc;
           if (t.stuff) {
-            desc = "スタッフビット。同じレベルが5ビット連続したため、反転ビットを自動挿入した。受信側はこのビットを読み捨てる。連続同レベルを防ぐことで受信側の再同期の機会を保証する仕組みで、SOFからCRCシーケンスまでの範囲にだけ適用される。";
-          } else if (t.field === "arb" && t.label.indexOf("ID") === 0) {
-            desc = fieldDesc.arb + "（このビット: " + t.label + " = " + t.bit + "）";
+            if (!stuffSeen) {
+              stuffSeen = true;
+              desc = "スタッフビット。同じレベルが5ビット連続したため、反転ビットを自動挿入した。受信側はこのビットを読み捨てる。連続同レベルを防ぐことで受信側の再同期の機会を保証する仕組みで、SOFからCRCシーケンスまでの範囲にだけ適用される。";
+            } else {
+              desc = "スタッフビット（反転ビットを自動挿入）。受信側は読み捨てる。";
+            }
+          } else if (!seenField[t.field]) {
+            seenField[t.field] = true;
+            if (t.field === "arb" && t.label.indexOf("ID") === 0) {
+              desc = fieldDesc.arb + "（このビット: " + t.label + " = " + t.bit + "）";
+            } else {
+              desc = fieldDesc[t.field] + "（このビット: " + t.label + " = " + t.bit + (t.bit === 0 ? "・ドミナント" : "・レセッシブ") + "）";
+            }
           } else {
-            desc = fieldDesc[t.field] + "（このビット: " + t.label + " = " + t.bit + (t.bit === 0 ? "・ドミナント" : "・レセッシブ") + "）";
+            desc = t.label + " = " + t.bit + (t.bit === 0 ? "（ドミナント）" : "（レセッシブ）") + "。" + (shortFieldDesc[t.field] || "");
           }
           return {
             field: t.field, stuff: t.stuff,
@@ -587,7 +615,9 @@
         dataBits.forEach(function (b, i) {
           if (b) ones++;
           add("data", "データ ビット" + i + " = " + b,
-            "データ " + hex(s.data, 2) + " のビット" + i + "。UARTはLSBファースト（下位ビットから）送る点が、I2C/SPI/CANのMSBファーストと逆。送信順は " + dataBits.join(" ") + "。",
+            i === 0
+              ? "データ " + hex(s.data, 2) + " のビット0。UARTはLSBファースト（下位ビットから）送る点が、I2C/SPI/CANのMSBファーストと逆。送信順は " + dataBits.join(" ") + "。"
+              : "データ " + hex(s.data, 2) + " のビット" + i + " = " + b + "。",
             b);
         });
         if (s.parity !== "none") {
@@ -597,7 +627,9 @@
             pbit);
         }
         for (var i = 0; i < s.stop; i++) {
-          add("stop", "ストップビット " + (i + 1), "Highに戻してフレームの終わりを示す。この時間が受信側の処理余裕にもなる。次フレームはこの直後から始まってよい。", 1);
+          add("stop", "ストップビット " + (i + 1),
+            i === 0 ? "Highに戻してフレームの終わりを示す。この時間が受信側の処理余裕にもなる。次フレームはこの直後から始まってよい。" : "ストップビットの2ビット目。Highを維持する。",
+            1);
         }
         var totalBits = steps.length - 1; /* exclude idle */
         var frameUs = totalBits / s.baud * 1e6;
@@ -642,6 +674,7 @@
         var STUFF_DESC = "スタッフビット。送信データに1が6ビット連続したため、0を1ビット自動挿入した。受信側はこのビットを取り除いて読む。1の連続を断ってNRZIの遷移を定期的に起こし、受信側のビット同期を保つのが主目的（スタッフエラーとして誤り検出にも働く）。";
         var EOP_DESC = "EOP（End of Packet）。SE0（D+・D−の両方がLow）を2ビット時間続けたあと、J状態を1ビット時間保持してパケットの終わりを宣言する。SE0は通常のデータビット列では現れない状態なので、終端の合図に使える。";
 
+        var eopSeen = false;
         function buildPacket(segs, eopField) {
           var raw = [];
           segs.forEach(function (seg) {
@@ -667,20 +700,31 @@
             else ranges[t.field][1] = idx;
           });
           /* NRZI: 0 toggles the state, 1 keeps it. Start from idle J (D+ High). */
-          var steps = [], st = 1;
+          var steps = [], st = 1, seenSeg = {}, stuffSeen = false;
           tx.forEach(function (t) {
             if (t.bit === 0) st ^= 1;
+            var d = t.desc;
+            if (t.stuff) {
+              if (stuffSeen) d = "スタッフビット（1が6ビット連続したため0を挿入）。受信側は取り除いて読む。";
+              stuffSeen = true;
+            } else {
+              var segKey = t.field + "|" + t.label.replace(/ ビット\d+$/, "");
+              if (seenSeg[segKey]) d = t.label + " = " + t.bit + "。";
+              else seenSeg[segKey] = true;
+            }
             steps.push({
               field: t.field, stuff: t.stuff,
               name: t.label + " = " + t.bit + (t.stuff ? "（スタッフ）" : ""),
-              desc: t.desc,
+              desc: d,
               phases: [{ DP: st, DM: 1 - st }]
             });
           });
           steps.push({
-            field: eopField, stuff: false, name: "EOP", desc: EOP_DESC,
+            field: eopField, stuff: false, name: "EOP",
+            desc: eopSeen ? "EOP。SE0を2ビット時間続けたあと、Jを1ビット時間保持してパケット終了。" : EOP_DESC,
             phases: [{ DP: 0, DM: 0 }, { DP: 0, DM: 0 }, { DP: 1, DM: 0 }]
           });
+          eopSeen = true;
           return { steps: steps, txBits: tx, ranges: ranges };
         }
         function syncSeg(fid) {
@@ -820,12 +864,20 @@
         var winData = Math.min(3, s.len);
         for (var w = 0; w < winData; w++) winBytes.push({ byte: s.data[w], field: "data", label: "データ" + (w + 1) });
         var steps = [];
+        var firstBit = true;
         winBytes.forEach(function (wb) {
           bitsLSB(wb.byte, 8).forEach(function (bit, j) {
+            var dsc;
+            if (firstBit) {
+              firstBit = false;
+              dsc = "10BASE-Tのマンチェスタ符号。1ビットを前半・後半の2相で表し、ビット区間の中央で必ずレベルが遷移する（IEEE 802.3の約束では 1 = Low→High、0 = High→Low）。遷移そのものがクロック情報を運ぶため、受信側はデータからクロックを再生できる。ここでは論理レベルで表示し、対象は " + wb.label + "（" + hex(wb.byte, 2) + "）のビット" + j + "（イーサネットはバイト内LSBファーストで送信）。";
+            } else {
+              dsc = "マンチェスタ符号。対象は " + wb.label + "（" + hex(wb.byte, 2) + "）のビット" + j + " = " + bit + "。ビット区間の中央でレベルが遷移する。";
+            }
             steps.push({
               field: wb.field, stuff: false,
               name: wb.label + " ビット" + j + " = " + bit,
-              desc: "10BASE-Tのマンチェスタ符号。1ビットを前半・後半の2相で表し、ビット区間の中央で必ずレベルが遷移する（IEEE 802.3の約束では 1 = Low→High、0 = High→Low）。遷移そのものがクロック情報を運ぶため、受信側はデータからクロックを再生できる。ここでは論理レベルで表示し、対象は " + wb.label + "（" + hex(wb.byte, 2) + "）のビット" + j + "（イーサネットはバイト内LSBファーストで送信）。",
+              desc: dsc,
               phases: bit === 1 ? [{ TX: 0 }, { TX: 1 }] : [{ TX: 1 }, { TX: 0 }]
             });
           });
@@ -983,7 +1035,7 @@
           }).join("");
           extra.innerHTML = '<p class="ctl-note" style="margin-top:12px">NRZI符号化前のビット列（スタッフビットは色付き、全パケット合計スタッフ ' + model.stuffCount + ' 個）。波形はこのビット列をNRZI符号化し、各パケットの末尾にEOPを付けたもの。</p>' + lines;
         } else if (state.proto === "eth") {
-          extra.innerHTML = '<p class="ctl-note" style="margin-top:12px">フレーム全体のバイト列（プリアンブル〜FCS）。末尾のFCS 4バイトは計算値 ' + hex(model.fcs, 8) + ' を下位バイトから並べたワイヤ上の順序で表示している（FCSは下位バイトから送信される）</p><p class="bitstr">' + esc(model.dump) + '</p>' +
+          extra.innerHTML = '<p class="ctl-note" style="margin-top:12px">フレーム全体のバイト列（プリアンブル〜FCS、ワイヤ上の順序）</p><p class="bitstr">' + esc(model.dump) + '</p>' +
             '<p class="ctl-note">波形（03）はマンチェスタ符号の仕組みを示すため、EtherType下位バイト〜データ先頭の最大32ビットだけを抜き出して表示している。フレームとフレームの間にはIFG（インターフレームギャップ）として12バイト時間の無送信区間が入る。</p>';
         } else {
           extra.innerHTML = "";
@@ -1063,7 +1115,7 @@
             '<option value="none"' + (s.nack === "none" ? " selected" : "") + '>ACK（正常）</option>' +
             '<option value="addr"' + (s.nack === "addr" ? " selected" : "") + '>アドレスでNACK（スレーブ不在）</option>' +
             '<option value="data"' + (s.nack === "data" ? " selected" : "") + '>データ1バイト目でNACK</option></select></div>';
-          note.textContent = "16進数で入力（例: 50、A3）。アドレスは7bitなので 0x00–0x7F だが、0x00–0x07 と 0x78–0x7F の16個は予約アドレス（General Call・10bitアドレス用など）で、通常デバイスに割り当てられるのは 0x08–0x77。読み取り（R）のときデータはスレーブから送られる値、ACKは最終バイトを除きマスタが出す。";
+          note.textContent = "16進数で入力（例: 50、A3）。アドレスは7bit（0x00–0x7F）だが、0x00–0x07 と 0x78–0x7F は予約アドレスで、通常デバイスに割り当てられるのは 0x08–0x77。読み取り（R）のときデータはスレーブから送られる値、ACKは最終バイトを除きマスタが出す。";
           derived.innerHTML = '<span class="derived">アドレスバイト = ' + hex((s.addr << 1 | s.rw) & 0xFF, 2) + "（" + binStr((s.addr << 1 | s.rw) & 0xFF, 8) + "）</span>";
         } else if (state.proto === "spi") {
           var p = state.spi;
@@ -1119,7 +1171,7 @@
               var dis = w.token === "setup" && o[0] !== "ack";
               return '<button type="button" data-v="' + o[0] + '" aria-pressed="' + ((w.token === "setup" ? "ack" : w.hs) === o[0]) + '"' + (dis ? " disabled" : "") + ">" + o[1] + "</button>";
             }).join("") + "</div></div>";
-          note.textContent = "INではデータはデバイス→ホスト、OUT／SETUPではホスト→デバイスに流れる。INでNAK／STALLを選ぶと、デバイスはデータパケットの代わりにハンドシェイクだけを返す。SETUPのデータステージは常にDATA0で、本来は8バイトのセットアップデータが送られる（ここでは編集したバイト数で表示）。アドレスは16進数 0x00–0x7F だが、0x00 は列挙（Enumeration）時のデフォルトアドレス専用で、通常デバイスに割り当てられるのは 0x01–0x7F の127個（概要の「最大127台」はこの数）。ADDR・ENDP・データはLSBファーストで送信されるのに対し、CRC5／CRC16は多項式の高次項から送信される。" + (w.token === "setup" ? " SETUPトランザクションではデバイスはNAK／STALLを返せない（正常時はACKのみ、異常時は無応答）ため、ハンドシェイクはACKに固定している。" : "");
+          note.textContent = "INではデータはデバイス→ホスト、OUT／SETUPではホスト→デバイスに流れる。INでNAK／STALLを選ぶと、デバイスはデータパケットの代わりにハンドシェイクだけを返す。SETUPのデータステージは常にDATA0で、本来は8バイト固定（ここでは編集したバイト数で表示）。アドレス 0x00 は列挙時のデフォルトアドレス専用で、通常割り当てられるのは 0x01–0x7F。" + (w.token === "setup" ? " SETUPトランザクションではデバイスはNAK／STALLを返せない（正常時はACKのみ、異常時は無応答）ため、ハンドシェイクはACKに固定している。" : "");
           derived.innerHTML = '<span class="derived">CRC5 = ' + hex(model.crc5Val, 2) + (model.hasData ? " ／ CRC16 = " + hex(model.crc16Val, 4) : " ／ データパケットなし（ハンドシェイクのみ）") + " ／ スタッフビット " + model.stuffCount + " 個</span>";
         } else if (state.proto === "eth") {
           var t = state.eth;
