@@ -110,6 +110,11 @@
       .ctl-note { font-size: 12px; color: var(--muted); margin: 10px 0 0; }
       .derived { font-family: var(--mono); font-size: 13px; background: var(--accent-soft); border-radius: 6px; padding: 6px 10px; display: inline-block; }
       /* waveform */
+      .seg-row { display: flex; flex-wrap: wrap; gap: 8px 12px; align-items: center; margin: 0 0 10px; }
+      .seg-row[hidden] { display: none; }
+      .seg-row .seg { flex-wrap: wrap; }
+      .seg-row-label { font-size: 12px; font-weight: 700; color: var(--muted); }
+      .seg-row-note { font-size: 12px; color: var(--muted); }
       .wave-wrap { background: var(--wave-bg); border-radius: 8px; overflow-x: auto; overflow-y: hidden; }
       .wave-wrap svg { display: block; }
       .transport { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin: 12px 0 10px; }
@@ -149,6 +154,35 @@
       }
       .bitstr { font-family: var(--mono); font-size: 12.5px; word-break: break-all; line-height: 2; }
       .bitstr .st { background: #fdba74; color: #7c2d12; border-radius: 3px; padding: 1px 2px; font-weight: 700; }
+      /* Ethernet sequence diagram */
+      .eth-seq-blocks { display: flex; flex-wrap: wrap; align-items: stretch; gap: 6px 4px; margin: 0 0 14px; }
+      .eth-block {
+        border: 1.5px solid var(--line); background: var(--panel2); color: var(--ink);
+        border-radius: 8px; padding: 8px 10px; cursor: pointer; text-align: left;
+        min-width: 0; max-width: 100%; flex: 0 1 auto;
+      }
+      .eth-block:hover { border-color: var(--accent); }
+      .eth-block.sel { border-color: var(--accent); background: var(--accent-soft); box-shadow: 0 0 0 1px var(--accent); }
+      .eth-block.cur { outline: 2px solid #fbbf24; outline-offset: 1px; }
+      .eth-block .eb-name { display: block; font-weight: 700; font-size: 12.5px; line-height: 1.35; }
+      .eth-block .eb-len { display: block; font-size: 11px; color: var(--muted); }
+      .eth-block .eb-val { display: block; font-family: var(--mono); font-size: 13px; font-weight: 700; word-break: break-all; margin-top: 2px; }
+      .eth-arrow { align-self: center; color: var(--muted); font-size: 14px; flex: 0 0 auto; }
+      .eth-byte-panel { border: 1px solid var(--line); border-radius: 8px; padding: 12px; background: var(--panel2); }
+      .eth-byte-panel h3 { margin: 0 0 4px; font-size: 13.5px; }
+      .eth-byte-panel .ebp-note { margin: 0 0 10px; font-size: 12.5px; color: var(--muted); }
+      .eth-chips { display: flex; flex-wrap: wrap; gap: 6px; margin: 0 0 12px; }
+      .eth-chip {
+        font-family: var(--mono); font-size: 13px; font-weight: 700; min-width: 52px;
+        border: 1px solid var(--line); background: var(--panel); color: var(--ink);
+        border-radius: 6px; padding: 6px 8px; cursor: pointer; text-align: center;
+      }
+      .eth-chip small { display: block; font-weight: 400; font-size: 10px; color: var(--muted); }
+      .eth-chip.sel { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); }
+      .eth-chip.sel small { color: var(--accent-ink); opacity: .85; }
+      .eth-mini { background: var(--wave-bg); border-radius: 8px; overflow-x: auto; }
+      .eth-mini svg { display: block; }
+      .eth-mini-cap { font-size: 12px; color: var(--muted); margin: 8px 0 0; }
       footer { color: var(--muted); font-size: 12px; text-align: center; margin-top: 20px; }
       @media (max-width: 560px) {
         main { padding: 10px 10px 40px; }
@@ -181,7 +215,16 @@
       </section>
 
       <section class="panel" aria-labelledby="h-wave">
-        <h2 id="h-wave"><span class="no">03</span>波形（タイミングダイアグラム）</h2>
+        <h2 id="h-wave"><span class="no">03</span><span id="h-wave-title">波形（タイミングダイアグラム）</span></h2>
+        <div class="seg-row" id="wave-seg" hidden>
+          <span class="seg-row-label">表示区間</span>
+          <div class="seg" id="wave-seg-btns"></div>
+          <span class="seg-row-note">フレーム全体（最小72バイト）は長すぎるため、区間ごとに抜粋表示する</span>
+        </div>
+        <div id="eth-seq" hidden>
+          <div class="eth-seq-blocks" id="eth-seq-blocks" role="group" aria-label="Ethernetフレーム シーケンス図"></div>
+          <div class="eth-byte-panel" id="eth-byte-panel"></div>
+        </div>
         <div class="wave-wrap" id="wave-wrap"></div>
         <div class="transport">
           <button type="button" id="btn-first" aria-label="最初へ">⏮</button>
@@ -264,7 +307,7 @@
         can: { id: 0x123, dlc: 3, data: [0x11, 0x22, 0x33, 0x44, 0x55, 0x66, 0x77, 0x88] },
         uart: { data: 0x55, parity: "none", stop: 1, baud: 9600 },
         usb: { token: "in", addr: 0x05, endp: 1, dataPid: "data0", data: [0x12, 0x34, 0x56, 0x78], count: 2, hs: "ack" },
-        eth: { dst: [0x00, 0x1B, 0x44, 0x11, 0x3A, 0xB7], src: [0x00, 0x1A, 0x2B, 0x3C, 0x4D, 0x5E], etypeSel: "0800", etypeCustom: 0x88B5, len: 4, data: [0x45, 0x00, 0x00, 0x28, 0x00, 0x00, 0x00, 0x00] }
+        eth: { dst: [0x00, 0x1B, 0x44, 0x11, 0x3A, 0xB7], src: [0x00, 0x1A, 0x2B, 0x3C, 0x4D, 0x5E], etypeSel: "0800", etypeCustom: 0x88B5, len: 4, data: [0x45, 0x00, 0x00, 0x28, 0x00, 0x00, 0x00, 0x00], seg: "etype", selByte: 0 }
       };
       var model = null;      /* built model for current protocol */
       var stepIndex = 0;
@@ -859,28 +902,34 @@
         var fcs = ethCRC32(frame);
         var frameLen = 14 + payloadLen + 4; /* dst MAC .. FCS, without preamble/SFD */
 
-        /* waveform: Manchester-coded bits from EtherType low byte through the head of the data */
-        var winBytes = [{ byte: etype & 0xFF, field: "etype", label: "EtherType下位バイト" }];
-        var winData = Math.min(3, s.len);
-        for (var w = 0; w < winData; w++) winBytes.push({ byte: s.data[w], field: "data", label: "データ" + (w + 1) });
-        var steps = [];
-        var firstBit = true;
-        winBytes.forEach(function (wb) {
-          bitsLSB(wb.byte, 8).forEach(function (bit, j) {
-            var dsc;
-            if (firstBit) {
-              firstBit = false;
-              dsc = "10BASE-Tのマンチェスタ符号。1ビットを前半・後半の2相で表し、ビット区間の中央で必ずレベルが遷移する（IEEE 802.3の約束では 1 = Low→High、0 = High→Low）。遷移そのものがクロック情報を運ぶため、受信側はデータからクロックを再生できる。ここでは論理レベルで表示し、対象は " + wb.label + "（" + hex(wb.byte, 2) + "）のビット" + j + "（イーサネットはバイト内LSBファーストで送信）。";
-            } else {
-              dsc = "マンチェスタ符号。対象は " + wb.label + "（" + hex(wb.byte, 2) + "）のビット" + j + " = " + bit + "。ビット区間の中央でレベルが遷移する。";
-            }
-            steps.push({
-              field: wb.field, stuff: false,
-              name: wb.label + " ビット" + j + " = " + bit,
-              desc: dsc,
-              phases: bit === 1 ? [{ TX: 0 }, { TX: 1 }] : [{ TX: 1 }, { TX: 0 }]
-            });
-          });
+        var fcsWire = [fcs & 0xFF, (fcs >> 8) & 0xFF, (fcs >> 16) & 0xFF, (fcs >>> 24) & 0xFF];
+        var etypeNamesEarly = { 0x0800: "IPv4", 0x0806: "ARP", 0x86DD: "IPv6" };
+        function hx2(b) { return hex(b, 2).slice(2); }
+        function hexList(arr) { return arr.map(hx2).join(" "); }
+        var dataBytes = []; for (var db = 0; db < s.len; db++) dataBytes.push(s.data[db]);
+        var padBytes = []; for (var pb2 = 0; pb2 < padLen; pb2++) padBytes.push(0);
+        var seqBlocks = [
+          { id: "pre", name: "プリアンブル", bytes: [0x55,0x55,0x55,0x55,0x55,0x55,0x55], display: "55 × 7", lenLabel: "7 バイト" },
+          { id: "sfd", name: "SFD", bytes: [0xD5], display: "D5", lenLabel: "1 バイト" },
+          { id: "dst", name: "宛先MAC", bytes: s.dst.slice(), display: macStr(s.dst), lenLabel: "6 バイト" },
+          { id: "src", name: "送信元MAC", bytes: s.src.slice(), display: macStr(s.src), lenLabel: "6 バイト" },
+          { id: "etype", name: "EtherType", bytes: [(etype >> 8) & 0xFF, etype & 0xFF], display: hexList([(etype >> 8) & 0xFF, etype & 0xFF]) + (etypeNamesEarly[etype] ? "（" + etypeNamesEarly[etype] + "）" : ""), lenLabel: "2 バイト" },
+          { id: "data", name: "ペイロード", bytes: dataBytes.slice(), display: hexList(dataBytes), lenLabel: s.len + " バイト" }
+        ];
+        if (padLen > 0) seqBlocks.push({ id: "pad", name: "パディング", bytes: padBytes.slice(), display: "00 × " + padLen, lenLabel: padLen + " バイト" });
+        seqBlocks.push({ id: "fcs", name: "FCS", bytes: fcsWire.slice(), display: hexList(fcsWire), lenLabel: "4 バイト（ワイヤ順）" });
+        var stepDesc = {
+          pre: "プリアンブル 55 55 55 55 55 55 55（0x55 × 7）を送る。受信側PHYがクロック同期を確立する導入部で、FCSの計算対象には含まれない。",
+          sfd: "SFD D5（0xD5）を送り、フレーム本体の開始を示す。",
+          dst: "宛先MACアドレス " + macStr(s.dst) + "（16進: " + hexList(s.dst) + "）を送る。スイッチはこの値で転送先を決める。",
+          src: "送信元MACアドレス " + macStr(s.src) + "（16進: " + hexList(s.src) + "）を送る。",
+          etype: "EtherType " + hex(etype, 4) + "（16進: " + hexList([(etype >> 8) & 0xFF, etype & 0xFF]) + (etypeNamesEarly[etype] ? "、" + etypeNamesEarly[etype] : "") + "）を送る。上位プロトコルの種別を示す。",
+          data: "ペイロード " + hexList(dataBytes) + "（" + s.len + " バイト）を送る。",
+          pad: "パディング 00 × " + padLen + "（" + padLen + " バイト）を送る。最小フレーム長64バイト（宛先MAC〜FCS）を満たすための詰め物で、FCSはこの分も含めて計算する。",
+          fcs: "FCS " + hexList(fcsWire) + "（ワイヤ順、計算値 " + hex(fcs, 8) + " の下位バイトから）を送る。CRC-32で宛先MAC〜パディング末尾を計算した値。"
+        };
+        var steps = seqBlocks.map(function (blk) {
+          return { field: blk.id, stuff: false, name: blk.name + "：" + blk.display, desc: stepDesc[blk.id], phases: [{ TX: 1 }] };
         });
 
         var etypeNames = { 0x0800: "IPv4", 0x0806: "ARP", 0x86DD: "IPv6" };
@@ -899,12 +948,11 @@
         }
         fields.push({ id: "fcs", name: "FCS", range: "バイト " + (26 + payloadLen - 4) + "–" + (26 + payloadLen - 1), value: hex(fcs, 8), meaning: "CRC-32（IEEE 802.3、多項式 0x04C11DB7 の反射形）で実際に計算。対象は宛先MACアドレスからパディング末尾まで。受信側は同じ計算をして照合する。ワイヤ上では下位バイトから送信される（リトルエンディアン）ため、フレーム末尾のバイト列は計算値の下位バイトから並ぶ" });
 
-        var fcsWire = [fcs & 0xFF, (fcs >> 8) & 0xFF, (fcs >> 16) & 0xFF, (fcs >>> 24) & 0xFF];
         var dumpBytes = [0x55, 0x55, 0x55, 0x55, 0x55, 0x55, 0x55, 0xD5].concat(frame).concat(fcsWire);
         var dump = dumpBytes.map(function (b) { return hex(b, 2).slice(2); }).join(" ");
         return {
-          channels: channels, steps: steps, fields: fields, unitName: "相",
-          fcs: fcs, frameLen: frameLen, padLen: padLen, dump: dump
+          channels: channels, steps: steps, fields: fields, unitName: "フィールド",
+          fcs: fcs, frameLen: frameLen, padLen: padLen, dump: dump, seg: s.seg, seqBlocks: seqBlocks, etype: etype
         };
       }
 
@@ -916,7 +964,75 @@
         m.steps.forEach(function (st) { offs.push(x); x += st.phases.length; });
         return { offs: offs, total: x };
       }
+      function manchesterSVG(byteVal) {
+        var bits = bitsLSB(byteVal, 8);
+        var unitW = 28, labelW = 36, W = labelW + 16 * (unitW/2) * 2 + 12;
+        /* 8 bits x 2 phases, each phase unitW/ ? use phaseW=22 */
+        var phaseW = 24; W = labelW + 16 * phaseW + 12;
+        var H = 86, yHigh = 18, yLow = 52;
+        function X(u) { return labelW + u * phaseW; }
+        var svg = '<svg width="' + W + '" height="' + H + '" viewBox="0 0 ' + W + ' ' + H + '" role="img" aria-label="マンチェスタ符号 1バイト波形">';
+        svg += '<text x="6" y="40" font-size="11" font-weight="700" fill="#38bdf8" font-family="var(--mono)">TX</text>';
+        var d = "", prevY = null;
+        for (var u = 0; u < 16; u++) {
+          var bit = bits[Math.floor(u/2)];
+          var lv = (u % 2 === 0) ? (bit === 1 ? 0 : 1) : (bit === 1 ? 1 : 0);
+          var y = lv === 1 ? yHigh : yLow;
+          if (u === 0) d += "M" + X(u) + " " + y; else if (y !== prevY) d += " L" + X(u) + " " + y;
+          d += " L" + X(u+1) + " " + y; prevY = y;
+          svg += '<line x1="' + X(u) + '" y1="8" x2="' + X(u) + '" y2="64" stroke="rgba(148,184,220,0.13)" stroke-width="1"/>';
+        }
+        svg += '<path d="' + d + '" fill="none" stroke="#38bdf8" stroke-width="2.2" stroke-linejoin="round"/>';
+        bits.forEach(function (b, i) {
+          svg += '<text x="' + (X(i*2) + phaseW) + '" y="80" font-size="11" font-weight="700" fill="#fde68a" text-anchor="middle">' + b + '</text>';
+          svg += '<text x="' + (X(i*2) + phaseW) + '" y="12" font-size="8.5" fill="#9fb4c8" text-anchor="middle">b' + i + '</text>';
+        });
+        svg += "</svg>";
+        return { svg: svg, bits: bits };
+      }
+      function renderEthSeq() {
+        var wrap = document.getElementById("eth-seq");
+        var waveWrap = document.getElementById("wave-wrap");
+        var title = document.getElementById("h-wave-title");
+        if (state.proto !== "eth") { wrap.hidden = true; waveWrap.style.display = ""; if (title) title.textContent = "波形（タイミングダイアグラム）"; return; }
+        wrap.hidden = false; waveWrap.style.display = "none";
+        if (title) title.textContent = "フレーム構成（シーケンス図）";
+        var curField = model.steps[stepIndex] ? model.steps[stepIndex].field : null;
+        var activeField = curField;
+        var blocksHtml = "";
+        model.seqBlocks.forEach(function (blk, i) {
+          if (i > 0) blocksHtml += '<span class="eth-arrow" aria-hidden="true">→</span>';
+          var cls = "eth-block" + (activeField === blk.id ? " sel" : "") + (curField === blk.id ? " cur" : "");
+          blocksHtml += '<button type="button" class="' + cls + '" data-eth-field="' + blk.id + '" aria-pressed="' + (activeField === blk.id) + '"><span class="eb-name">' + esc(blk.name) + '</span><span class="eb-len">' + esc(blk.lenLabel) + '</span><span class="eb-val">' + esc(blk.display) + '</span></button>';
+        });
+        document.getElementById("eth-seq-blocks").innerHTML = blocksHtml;
+        /* byte panel for active field */
+        var blk2 = null;
+        model.seqBlocks.forEach(function (b) { if (b.id === activeField) blk2 = b; });
+        if (!blk2) blk2 = model.seqBlocks[0];
+        if (state.eth.selByte >= blk2.bytes.length) state.eth.selByte = 0;
+        if (state.eth.selByte < 0) state.eth.selByte = 0;
+        var chips;
+        if (blk2.id === "pad") {
+          chips = '<button type="button" class="eth-chip sel" data-eth-byte="0">00 × ' + blk2.bytes.length + '<small>全バイト同値</small></button>';
+        } else {
+          chips = blk2.bytes.map(function (b, i) {
+            return '<button type="button" class="eth-chip' + (i === state.eth.selByte ? " sel" : "") + '" data-eth-byte="' + i + '">' + hex(b,2).slice(2) + '<small>バイト' + (i+1) + '</small></button>';
+          }).join("");
+        }
+        var selByteVal = blk2.bytes[state.eth.selByte];
+        var mc = manchesterSVG(selByteVal);
+        var panel = '<h3>' + esc(blk2.name) + ' — バイト単位（16進）</h3>' +
+          '<p class="ebp-note">値: ' + esc(blk2.display) + ' ／ ' + esc(blk2.lenLabel) + '。バイトを選ぶと、その1バイトだけを物理層（マンチェスタ符号）で表示します。</p>' +
+          '<div class="eth-chips">' + chips + '</div>' +
+          '<div class="eth-mini">' + mc.svg + '</div>' +
+          '<p class="eth-mini-cap">選択中: ' + esc(blk2.name) + ' バイト' + (state.eth.selByte+1) + ' = 0x' + hex(selByteVal,2).slice(2) + '（送信順ビット LSBファースト: ' + mc.bits.join(" ") + '）。10BASE-Tのマンチェスタ符号では各ビット中央で遷移し、1 = Low→High、0 = High→Low。この図はこの1バイト分だけです。</p>';
+        document.getElementById("eth-byte-panel").innerHTML = panel;
+      }
       function renderWave() {
+        if (state.proto === "eth") { renderEthSeq(); return; }
+        document.getElementById("eth-seq").hidden = true;
+        document.getElementById("wave-wrap").style.display = "";
         var m = model;
         var wrap = document.getElementById("wave-wrap");
         var o = stepOffsets(m);
@@ -1036,7 +1152,7 @@
           extra.innerHTML = '<p class="ctl-note" style="margin-top:12px">NRZI符号化前のビット列（スタッフビットは色付き、全パケット合計スタッフ ' + model.stuffCount + ' 個）。波形はこのビット列をNRZI符号化し、各パケットの末尾にEOPを付けたもの。</p>' + lines;
         } else if (state.proto === "eth") {
           extra.innerHTML = '<p class="ctl-note" style="margin-top:12px">フレーム全体のバイト列（プリアンブル〜FCS、ワイヤ上の順序）</p><p class="bitstr">' + esc(model.dump) + '</p>' +
-            '<p class="ctl-note">波形（03）はマンチェスタ符号の仕組みを示すため、EtherType下位バイト〜データ先頭の最大32ビットだけを抜き出して表示している。フレームとフレームの間にはIFG（インターフレームギャップ）として12バイト時間の無送信区間が入る。</p>';
+            '<p class="ctl-note">フレームとフレームの間にはIFG（インターフレームギャップ）として12バイト時間の無送信区間が入る。</p>';
         } else {
           extra.innerHTML = "";
         }
@@ -1046,7 +1162,7 @@
         var o = stepOffsets(model);
         var html = "";
         model.steps.forEach(function (st, i) {
-          var range = model.unitName + " " + o.offs[i] + "–" + (o.offs[i] + st.phases.length - 1);
+          var range = state.proto === "eth" ? ("フィールド " + (i + 1)) : (model.unitName + " " + o.offs[i] + "–" + (o.offs[i] + st.phases.length - 1));
           html += '<tr data-step="' + i + '"' + (i === stepIndex ? ' class="cur"' : "") + ">" +
             '<td class="num">' + (i + 1) + "</td>" +
             '<td class="mono">' + range + "</td>" +
@@ -1083,7 +1199,7 @@
         if (timer) { stopPlay(); return; }
         if (stepIndex >= model.steps.length - 1) stepIndex = 0;
         document.getElementById("btn-play").textContent = "⏸ 一時停止";
-        var delay = (state.proto === "can" || state.proto === "usb" || state.proto === "eth") ? 380 : 750;
+        var delay = state.proto === "eth" ? 900 : (state.proto === "can" || state.proto === "usb") ? 380 : 750;
         timer = setInterval(function () {
           if (stepIndex >= model.steps.length - 1) { stopPlay(); renderStep(); return; }
           stepIndex++;
@@ -1299,9 +1415,13 @@
           items.push("<span>J = D+ High・D− Low（アイドル状態）、K = その逆、SE0 = 両線Low。J/K/SE0は論理状態の名前で、実際の電圧はフルスピードのJで D+ 約3.3V・D− 約0V（差動電圧 D+−D− ではJが正、Kが負）</span>");
         }
         if (state.proto === "eth") {
-          items.push("<span>波形は論理レベル表示。10BASE-Tの実信号はツイストペア上の差動電圧で、論理High側が正・Low側が負の電圧に対応する</span>");
+          items = ['<span><span class="sw" style="background:rgba(251,191,36,0.55)"></span>現在のフィールド（黄色枠）</span>', '<span><span class="sw" style="background:rgba(56,189,248,0.4)"></span>選択中のフィールド</span>', "<span>上のシーケンス図は送信順。物理層のマンチェスタ符号は、選択フィールド内の1バイト分だけ下に表示する。10BASE-Tの実信号はツイストペア上の差動電圧</span>"];
         }
         legend.innerHTML = items.join("");
+      }
+      function renderWaveSeg() {
+        var row = document.getElementById("wave-seg");
+        row.hidden = true;
       }
       function rebuild(resetStep) {
         stopPlay();
@@ -1310,6 +1430,7 @@
         selectedField = null;
         renderOverview();
         renderControls();
+        renderWaveSeg();
         renderFields();
         renderStep();
       }
@@ -1343,16 +1464,39 @@
         document.getElementById("btn-first").addEventListener("click", function () { setStep(0); });
         document.getElementById("btn-last").addEventListener("click", function () { setStep(model.steps.length - 1); });
         document.getElementById("scrub").addEventListener("input", function (ev) { setStep(parseInt(ev.target.value, 10)); });
+        document.getElementById("wave-seg-btns").addEventListener("click", function (ev) {
+          var b = ev.target.closest("button");
+          if (!b) return;
+          state.eth.seg = b.getAttribute("data-v");
+          rebuild(true);
+        });
         document.getElementById("fields-body").addEventListener("click", function (ev) {
           var tr = ev.target.closest("tr[data-field]");
           if (!tr) return;
           var fid = tr.getAttribute("data-field");
+          if (state.proto === "eth") state.eth.selByte = 0;
           selectedField = selectedField === fid ? null : fid;
           var r = fieldStepRange(model, fid);
           renderFields();
           if (r) { stopPlay(); stepIndex = r[0]; }
           renderStep();
           renderFields();
+        });
+        document.getElementById("eth-seq-blocks").addEventListener("click", function (ev) {
+          var b = ev.target.closest("button[data-eth-field]");
+          if (!b) return;
+          var fid = b.getAttribute("data-eth-field");
+          state.eth.selByte = 0;
+          selectedField = fid;
+          var r = fieldStepRange(model, fid);
+          if (r) { stopPlay(); stepIndex = r[0]; }
+          renderFields(); renderStep(); renderFields();
+        });
+        document.getElementById("eth-byte-panel").addEventListener("click", function (ev) {
+          var b = ev.target.closest("button[data-eth-byte]");
+          if (!b) return;
+          state.eth.selByte = parseInt(b.getAttribute("data-eth-byte"), 10);
+          renderEthSeq();
         });
         document.getElementById("flow-body").addEventListener("click", function (ev) {
           var tr = ev.target.closest("tr[data-step]");
